@@ -11,7 +11,9 @@ use std::{
 use rsend_core::{
     error::ProtocolError,
     protocol::{Accept, Done, Frame, FrameType, ItemMeta, Offer, Reject, TextPayload},
-    types::{Progress, TransferId, TransferItemKind},
+    types::{
+        Progress, RateMeter, TransferDirection, TransferId, TransferItemKind, TransferPhase,
+    },
 };
 use service_async::{AsyncMakeService, MakeService, Service};
 use tokio::{
@@ -91,6 +93,10 @@ pub struct ReceiveOutcome {
     pub bytes_written: u64,
     pub saved_path: Option<PathBuf>,
     pub text: Option<String>,
+    /// Average throughput for the transfer (bytes/sec).
+    pub bytes_per_sec: Option<f64>,
+    /// Wall time of payload transfer.
+    pub elapsed_secs: Option<f64>,
 }
 
 /// Event bus for API / CLI progress.
@@ -252,6 +258,20 @@ impl TransferHandler {
             .write_frame(&Frame::encode_msg(FrameType::Accept, &accept)?)
             .await?;
 
+        // Announce size to UI before first chunk.
+        self.progress.emit(Progress {
+            transfer_id: offer.transfer_id,
+            direction: TransferDirection::Receive,
+            phase: TransferPhase::Negotiating,
+            name: Some(offer.name.clone()),
+            bytes_done: 0,
+            bytes_total: offer.total_bytes,
+            bytes_per_sec: None,
+            eta_secs: None,
+            fraction: Progress::fraction_of(0, offer.total_bytes),
+            path: None,
+        });
+
         match offer.kind {
             TransferItemKind::Text => self.recv_text(framed, &offer).await,
             TransferItemKind::File => self.recv_file(framed, &offer).await,
@@ -274,10 +294,17 @@ impl TransferHandler {
             .write_frame(&Frame::encode_msg(FrameType::Done, &done)?)
             .await?;
 
+        let n = payload.text.len() as u64;
         self.progress.emit(Progress {
             transfer_id: offer.transfer_id,
-            bytes_done: payload.text.len() as u64,
-            bytes_total: Some(payload.text.len() as u64),
+            direction: TransferDirection::Receive,
+            phase: TransferPhase::Done,
+            name: Some(offer.name.clone()),
+            bytes_done: n,
+            bytes_total: Some(n),
+            bytes_per_sec: None,
+            eta_secs: None,
+            fraction: Some(1.0),
             path: None,
         });
 
@@ -288,6 +315,8 @@ impl TransferHandler {
             bytes_written: payload.text.len() as u64,
             saved_path: None,
             text: Some(payload.text),
+            bytes_per_sec: None,
+            elapsed_secs: None,
         })
     }
 
@@ -304,16 +333,24 @@ impl TransferHandler {
         }
         let mut file = File::create(&path).await?;
         let mut written = 0u64;
+        let mut rate = RateMeter::new();
         loop {
             let frame = framed.read_frame().await?;
             match frame.ty {
                 FrameType::Chunk => {
                     file.write_all(&frame.payload).await?;
                     written += frame.payload.len() as u64;
+                    let (bps, eta, frac) = rate.sample(written, offer.total_bytes);
                     self.progress.emit(Progress {
                         transfer_id: offer.transfer_id,
+                        direction: TransferDirection::Receive,
+                        phase: TransferPhase::Transferring,
+                        name: Some(offer.name.clone()),
                         bytes_done: written,
                         bytes_total: offer.total_bytes,
+                        bytes_per_sec: bps,
+                        eta_secs: eta,
+                        fraction: frac,
                         path: Some(path.display().to_string()),
                     });
                 }
@@ -327,6 +364,20 @@ impl TransferHandler {
             }
         }
         file.flush().await?;
+        let avg = rate.average_bps(written);
+        let elapsed = rate.started_elapsed_secs();
+        self.progress.emit(Progress {
+            transfer_id: offer.transfer_id,
+            direction: TransferDirection::Receive,
+            phase: TransferPhase::Done,
+            name: Some(offer.name.clone()),
+            bytes_done: written,
+            bytes_total: offer.total_bytes.or(Some(written)),
+            bytes_per_sec: Some(avg),
+            eta_secs: Some(0.0),
+            fraction: Some(1.0),
+            path: Some(path.display().to_string()),
+        });
         let done = Done {
             transfer_id: offer.transfer_id,
             bytes_written: written,
@@ -342,6 +393,8 @@ impl TransferHandler {
             bytes_written: written,
             saved_path: Some(path),
             text: None,
+            bytes_per_sec: Some(avg),
+            elapsed_secs: Some(elapsed),
         })
     }
 
@@ -354,6 +407,7 @@ impl TransferHandler {
         let root = safe_join(&self.config.save_dir, &folder_name)?;
         fs::create_dir_all(&root).await?;
         let mut written = 0u64;
+        let mut folder_rate = RateMeter::new();
         loop {
             let frame = framed.read_frame().await?;
             match frame.ty {
@@ -374,10 +428,17 @@ impl TransferHandler {
                         file.write_all(&chunk.payload).await?;
                         file_written += chunk.payload.len() as u64;
                         written += chunk.payload.len() as u64;
+                        let (bps, eta, frac) = folder_rate.sample(written, offer.total_bytes);
                         self.progress.emit(Progress {
                             transfer_id: offer.transfer_id,
+                            direction: TransferDirection::Receive,
+                            phase: TransferPhase::Transferring,
+                            name: Some(offer.name.clone()),
                             bytes_done: written,
                             bytes_total: offer.total_bytes,
+                            bytes_per_sec: bps,
+                            eta_secs: eta,
+                            fraction: frac,
                             path: Some(path.display().to_string()),
                         });
                     }
@@ -392,6 +453,20 @@ impl TransferHandler {
                 }
             }
         }
+        let avg = folder_rate.average_bps(written);
+        let elapsed = folder_rate.started_elapsed_secs();
+        self.progress.emit(Progress {
+            transfer_id: offer.transfer_id,
+            direction: TransferDirection::Receive,
+            phase: TransferPhase::Done,
+            name: Some(offer.name.clone()),
+            bytes_done: written,
+            bytes_total: offer.total_bytes.or(Some(written)),
+            bytes_per_sec: Some(avg),
+            eta_secs: Some(0.0),
+            fraction: Some(1.0),
+            path: Some(root.display().to_string()),
+        });
         let done = Done {
             transfer_id: offer.transfer_id,
             bytes_written: written,
@@ -407,6 +482,8 @@ impl TransferHandler {
             bytes_written: written,
             saved_path: Some(root),
             text: None,
+            bytes_per_sec: Some(avg),
+            elapsed_secs: Some(elapsed),
         })
     }
 }

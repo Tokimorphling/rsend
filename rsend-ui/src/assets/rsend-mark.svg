@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" role="img" aria-label="rsend">
+  <!-- dual devices + transfer arc: minimal geometric mark -->
+  <rect x="3" y="8" width="10" height="16" rx="2.5" stroke="currentColor" stroke-width="2"/>
+  <rect x="19" y="8" width="10" height="16" rx="2.5" stroke="currentColor" stroke-width="2"/>
+  <path d="M14 13h4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  <path d="M16.5 11.2 18.8 13 16.5 14.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M18 19h-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+  <path d="M15.5 17.2 13.2 19 15.5 20.8" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

@@ -5,7 +5,9 @@ use std::path::Path;
 use bytes::Bytes;
 use rsend_core::{
     relay::{ChunkStore, RelayError, RoomId, RoomManifest},
-    types::{Progress, TransferId, TransferItemKind},
+    types::{
+        Progress, RateMeter, TransferDirection, TransferId, TransferItemKind, TransferPhase,
+    },
 };
 use tokio::{
     fs::File,
@@ -57,10 +59,12 @@ impl<'a, S: ChunkStore> RelaySender<'a, S> {
             sealed: false,
             auth_token: self.opts.auth_token.clone(),
         };
+        let transfer_name = manifest.name.clone();
         self.store.put_manifest(&manifest).await?;
 
         let mut seq = 0u64;
         let mut sent = 0u64;
+        let mut rate = RateMeter::new();
         while !data.is_empty() {
             let n = data.len().min(self.opts.chunk_size);
             let chunk = Bytes::copy_from_slice(&data[..n]);
@@ -68,7 +72,16 @@ impl<'a, S: ChunkStore> RelaySender<'a, S> {
             self.store.put_chunk(&room, seq, chunk).await?;
             seq += 1;
             sent += n as u64;
-            self.emit(transfer_id, sent, Some(total), None);
+            self.emit(
+                transfer_id,
+                sent,
+                Some(total),
+                None,
+                Some(transfer_name.clone()),
+                TransferDirection::Send,
+                &mut rate,
+                TransferPhase::Transferring,
+            );
         }
         self.store.seal(&room, seq).await?;
         info!(%room, chunks = seq, bytes = sent, "relay send sealed");
@@ -99,12 +112,14 @@ impl<'a, S: ChunkStore> RelaySender<'a, S> {
             sealed: false,
             auth_token: self.opts.auth_token.clone(),
         };
+        let transfer_name = manifest.name.clone();
         self.store.put_manifest(&manifest).await?;
 
         let mut file = File::open(path).await?;
         let mut buf = vec![0u8; self.opts.chunk_size];
         let mut seq = 0u64;
         let mut sent = 0u64;
+        let mut rate = RateMeter::new();
         loop {
             let n = file.read(&mut buf).await?;
             if n == 0 {
@@ -115,19 +130,45 @@ impl<'a, S: ChunkStore> RelaySender<'a, S> {
                 .await?;
             seq += 1;
             sent += n as u64;
-            self.emit(transfer_id, sent, Some(total), None);
+            self.emit(
+                transfer_id,
+                sent,
+                Some(total),
+                None,
+                Some(transfer_name.clone()),
+                TransferDirection::Send,
+                &mut rate,
+                TransferPhase::Transferring,
+            );
         }
         self.store.seal(&room, seq).await?;
         info!(%room, chunks = seq, bytes = sent, "relay file sealed");
         Ok(transfer_id)
     }
 
-    fn emit(&self, id: TransferId, done: u64, total: Option<u64>, path: Option<String>) {
+    fn emit(
+        &self,
+        id: TransferId,
+        done: u64,
+        total: Option<u64>,
+        path: Option<String>,
+        name: Option<String>,
+        direction: TransferDirection,
+        rate: &mut RateMeter,
+        phase: TransferPhase,
+    ) {
         if let Some(tx) = &self.progress {
+            let (bps, eta, frac) = rate.sample(done, total);
             let _ = tx.send(Progress {
                 transfer_id: id,
+                direction,
+                phase,
+                name,
                 bytes_done: done,
                 bytes_total: total,
+                bytes_per_sec: bps,
+                eta_secs: eta,
+                fraction: frac,
                 path,
             });
         }
@@ -154,6 +195,7 @@ impl<'a, S: ChunkStore> RelayReceiver<'a, S> {
         let manifest = self.wait_manifest(room).await?;
         let mut out = Vec::new();
         let mut seq = 0u64;
+        let mut rate = RateMeter::new();
         loop {
             match self.store.get_chunk(room, seq).await? {
                 Some(chunk) => {
@@ -163,6 +205,9 @@ impl<'a, S: ChunkStore> RelayReceiver<'a, S> {
                         out.len() as u64,
                         manifest.total_bytes,
                         Some(manifest.name.clone()),
+                        Some(manifest.name.clone()),
+                        &mut rate,
+                        TransferPhase::Transferring,
                     );
                     seq += 1;
                 }
@@ -185,6 +230,7 @@ impl<'a, S: ChunkStore> RelayReceiver<'a, S> {
         let mut f = File::create(dest.as_ref()).await?;
         let mut seq = 0u64;
         let mut written = 0u64;
+        let mut rate = RateMeter::new();
         loop {
             match self.store.get_chunk(room, seq).await? {
                 Some(chunk) => {
@@ -195,6 +241,9 @@ impl<'a, S: ChunkStore> RelayReceiver<'a, S> {
                         written,
                         manifest.total_bytes,
                         Some(dest.as_ref().display().to_string()),
+                        Some(manifest.name.clone()),
+                        &mut rate,
+                        TransferPhase::Transferring,
                     );
                     seq += 1;
                 }
@@ -205,12 +254,28 @@ impl<'a, S: ChunkStore> RelayReceiver<'a, S> {
         Ok(manifest)
     }
 
-    fn emit(&self, id: TransferId, done: u64, total: Option<u64>, path: Option<String>) {
+    fn emit(
+        &self,
+        id: TransferId,
+        done: u64,
+        total: Option<u64>,
+        path: Option<String>,
+        name: Option<String>,
+        rate: &mut RateMeter,
+        phase: TransferPhase,
+    ) {
         if let Some(tx) = &self.progress {
+            let (bps, eta, frac) = rate.sample(done, total);
             let _ = tx.send(Progress {
                 transfer_id: id,
+                direction: TransferDirection::Receive,
+                phase,
+                name,
                 bytes_done: done,
                 bytes_total: total,
+                bytes_per_sec: bps,
+                eta_secs: eta,
+                fraction: frac,
                 path,
             });
         }

@@ -32,6 +32,7 @@ use rsend_api::{
     RelayClient, RelayTransferOpts, RoomId, RsendClient, RsendServer, ScanOptions, ServerConfig,
     ServerEvent,
 };
+use rsend_core::types::Progress;
 use tracing_subscriber::EnvFilter;
 
 #[derive(Parser, Debug)]
@@ -237,11 +238,7 @@ async fn main() -> anyhow::Result<()> {
                             println!("  text: {t}");
                         }
                     }
-                    Ok(ServerEvent::Progress(p)) => {
-                        if let Some(total) = p.bytes_total {
-                            eprint!("\r  progress {}/{}   ", p.bytes_done, total);
-                        }
-                    }
+                    Ok(ServerEvent::Progress(p)) => print_progress(&p),
                     Ok(ServerEvent::Error { message }) => eprintln!("error: {message}"),
                     Err(_) => break,
                 }
@@ -302,7 +299,8 @@ async fn main() -> anyhow::Result<()> {
             let client = make_client(pin, name);
             let peer = parse_peer(&peer)?;
             println!("sending {} → {}", path.display(), peer.key());
-            let id = client.send_file(&peer, path).await?;
+            let id = send_with_progress(&client, client.send_file(&peer, path)).await?;
+            println!();
             println!("✓ sent transfer_id={id}");
         }
         Command::Folder {
@@ -314,8 +312,9 @@ async fn main() -> anyhow::Result<()> {
             let client = make_client(pin, name);
             let peer = parse_peer(&peer)?;
             println!("sending folder {} → {}", path.display(), peer.key());
-            let id = client.send_folder(&peer, path).await?;
-            println!("✓ sent transfer_id={id}");
+            let id = send_with_progress(&client, client.send_folder(&peer, path)).await?;
+            println!();
+            println!("✓ sent folder transfer_id={id}");
         }
         Command::Text {
             peer,
@@ -325,7 +324,8 @@ async fn main() -> anyhow::Result<()> {
         } => {
             let client = make_client(pin, name);
             let peer = parse_peer(&peer)?;
-            let id = client.send_text(&peer, text).await?;
+            let id = send_with_progress(&client, client.send_text(&peer, text)).await?;
+            println!();
             println!("✓ sent text transfer_id={id}");
         }
         Command::Link {
@@ -341,11 +341,13 @@ async fn main() -> anyhow::Result<()> {
             client.connect(&peer).await?;
             println!("linked {}", peer.key());
             if let Some(t) = text {
-                let id = client.send_text(&peer, t).await?;
+                let id = send_with_progress(&client, client.send_text(&peer, t)).await?;
+                println!();
                 println!("✓ text transfer_id={id}");
             }
             if let Some(p) = file {
-                let id = client.send_file(&peer, p).await?;
+                let id = send_with_progress(&client, client.send_file(&peer, p)).await?;
+                println!();
                 println!("✓ file transfer_id={id}");
             }
             if !no_hold {
@@ -408,6 +410,65 @@ async fn main() -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+
+fn print_progress(p: &Progress) {
+    let pct = p
+        .fraction
+        .map(|f| format!("{:.0}%", f * 100.0))
+        .unwrap_or_else(|| "?%".into());
+    let speed = p
+        .bytes_per_sec
+        .map(format_bps)
+        .unwrap_or_default();
+    let eta = p
+        .eta_secs
+        .map(|e| format!("ETA {e:.0}s"))
+        .unwrap_or_default();
+    let name = p.name.as_deref().unwrap_or("");
+    let dir = match p.direction {
+        rsend_core::types::TransferDirection::Send => "↑",
+        rsend_core::types::TransferDirection::Receive => "↓",
+    };
+    if let Some(total) = p.bytes_total {
+        eprint!(
+            "\r  {dir} {name}  {pct}  {}/{}  {speed}  {eta}   ",
+            p.bytes_done, total
+        );
+    } else {
+        eprint!("\r  {dir} {name}  {} B  {speed}   ", p.bytes_done);
+    }
+    let _ = io::Write::flush(&mut io::stderr());
+}
+
+fn format_bps(s: f64) -> String {
+    if s >= 1_000_000.0 {
+        format!("{:.1} MB/s", s / 1_000_000.0)
+    } else if s >= 1000.0 {
+        format!("{:.0} KB/s", s / 1000.0)
+    } else {
+        format!("{s:.0} B/s")
+    }
+}
+
+async fn send_with_progress<F, T>(client: &RsendClient, fut: F) -> anyhow::Result<T>
+where
+    F: std::future::Future<Output = anyhow::Result<T>>,
+{
+    let mut rx = client.subscribe_progress();
+    let pump = tokio::spawn(async move {
+        loop {
+            match rx.recv().await {
+                Ok(p) => print_progress(&p),
+                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+    });
+    let result = fut.await;
+    pump.abort();
+    result
 }
 
 fn default_name() -> String {

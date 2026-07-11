@@ -1,0 +1,29 @@
+[package]
+name = "rsend-ui"
+version.workspace = true
+description = "rsend desktop UI (Tauri 2)"
+authors.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "rsend_ui_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-opener = "2"
+tauri-plugin-dialog = "2"
+serde = { workspace = true }
+serde_json = { workspace = true }
+tokio = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+hostname = { workspace = true }
+rsend-api = { path = "../../rsend-api" }
+rsend-core = { path = "../../rsend-core" }
+rsend-services = { path = "../../rsend-services" }

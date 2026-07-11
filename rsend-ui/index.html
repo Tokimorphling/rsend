@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="stylesheet" href="/src/styles.css" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="/src/assets/rsend-icon.svg" type="image/svg+xml" />
+    <title>rsend</title>
+    <script type="module" src="/src/main.ts" defer></script>
+  </head>
+  <body>
+    <div class="app">
+      <header class="toolbar">
+        <div class="toolbar-title">
+          <img class="app-mark" src="/src/assets/rsend-mark.svg" width="24" height="24" alt="" />
+          <h1>rsend</h1>
+        </div>
+        <span id="status" class="status-pill offline" role="status">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="status-label">Offline</span>
+        </span>
+      </header>
+
+      <main class="content">
+        <!-- Listen + device settings -->
+        <section class="group">
+          <div class="group-box">
+            <div class="form-row">
+              <label class="field-label" for="name">Name</label>
+              <input id="name" class="field" type="text" placeholder="Any display name" autocomplete="off" title="Shown to peers in Hello / mDNS. Free-form, not a password." />
+              <button type="button" id="btn-rand-name" class="btn btn-plain" title="Random name">↻</button>
+            </div>
+            <div class="separator"></div>
+            <div class="form-row">
+              <label class="field-label" for="bind">Listen</label>
+              <input id="bind" class="field mono" type="text" value="0.0.0.0:51888" />
+            </div>
+            <div class="separator"></div>
+            <div class="form-row">
+              <label class="field-label" for="dir">Save to</label>
+              <input id="dir" class="field mono" type="text" value="." />
+            </div>
+            <div class="separator"></div>
+            <div class="form-row">
+              <label class="field-label" for="pin">PIN</label>
+              <input id="pin" class="field" type="password" placeholder="Optional" autocomplete="off" />
+            </div>
+            <div class="separator"></div>
+            <div class="form-row">
+              <span class="field-label">mDNS</span>
+              <span class="row-grow footnote">Advertise on LAN</span>
+              <label class="switch">
+                <input type="checkbox" id="mdns" checked />
+                <span class="switch-ui"></span>
+              </label>
+            </div>
+            <div class="separator"></div>
+            <div class="form-row actions-row">
+              <p id="listen-addr" class="footnote row-grow" hidden></p>
+              <button type="button" id="btn-stop" class="btn" disabled>Stop</button>
+              <button type="button" id="btn-start" class="btn btn-primary">Start</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- Peers + send fused (less section chrome) -->
+        <section class="group">
+          <div class="group-box">
+            <div class="form-row">
+              <label class="field-label" for="peer">Peer</label>
+              <input id="peer" class="field mono" type="text" placeholder="host:51888" autocomplete="off" />
+            </div>
+            <div class="separator"></div>
+            <div class="form-row">
+              <label class="field-label" for="text">Text</label>
+              <input id="text" class="field" type="text" placeholder="Message" autocomplete="off" />
+            </div>
+            <div class="separator"></div>
+            <div class="form-row actions-row">
+              <button type="button" id="btn-peers" class="btn btn-plain">Find</button>
+              <button type="button" id="btn-folder" class="btn">Folder…</button>
+              <button type="button" id="btn-file" class="btn">File…</button>
+              <button type="button" id="btn-text" class="btn btn-primary">Send</button>
+            </div>
+            <div class="separator"></div>
+            <div class="form-row compact-scan">
+              <input id="scan-range" class="field mono" type="text" placeholder="192.168.1.0/24" />
+              <button type="button" id="btn-scan" class="btn">Scan</button>
+            </div>
+            <div class="separator"></div>
+            <ul id="peer-list" class="peer-list" aria-label="Peers">
+              <li class="peer-empty footnote">No peers yet</li>
+            </ul>
+          </div>
+          <p id="send-result" class="footnote under" hidden></p>
+        </section>
+
+        <section class="group" id="progress-panel" hidden>
+          <div class="group-box progress-card">
+            <div class="prog-meta">
+              <span id="prog-label" class="prog-title">—</span>
+              <span id="prog-stats" class="footnote tabular">—</span>
+            </div>
+            <div class="progress-track" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="prog-track">
+              <div id="prog-bar" class="progress-fill"></div>
+            </div>
+            <div class="prog-footer">
+              <span id="prog-pct" class="footnote tabular">0%</span>
+              <span id="prog-speed" class="footnote tabular"></span>
+              <span id="prog-eta" class="footnote tabular"></span>
+            </div>
+          </div>
+        </section>
+
+        <section class="group">
+          <div class="group-box log-box">
+            <div class="log-header footnote">Activity</div>
+            <div id="log" class="log" role="log" aria-live="polite"></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>

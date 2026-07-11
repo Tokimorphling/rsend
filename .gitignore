@@ -4,3 +4,16 @@
 *.swp
 .idea
 .vscode
+node_modules/
+dist/
+rsend-ui/src-tauri/gen/
+rsend-ui/src-tauri/target/
+# never commit built static libs dropped next to sources
+**/*.a
+**/*.rlib
+**/*.dylib
+**/*.so
+**/*.dll
+**/*.pdb
+/tmp/
+*.log

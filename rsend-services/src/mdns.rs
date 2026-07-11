@@ -1,4 +1,8 @@
 //! mDNS advertise / browse for LAN peers (`_rsend._tcp.local.`).
+//!
+//! Important: never advertise under the system hostname. Claiming the same
+//! `*.local` host record as macOS Bonjour can trigger name conflicts and cause
+//! the OS to rename LocalHostName (e.g. MacBook-Air → MacBook-Air-5).
 
 use std::{
     collections::HashMap,
@@ -27,15 +31,15 @@ pub struct MdnsAdvertiser {
 impl MdnsAdvertiser {
     pub fn start(instance: &str, port: u16, device_name: &str) -> anyhow::Result<Self> {
         let daemon = ServiceDaemon::new()?;
-        let host = hostname::get()
-            .ok()
-            .and_then(|h| h.into_string().ok())
-            .unwrap_or_else(|| "rsend-host".into());
+        // Unique rsend-only host label — must NOT equal the system LocalHostName.
+        let host = unique_mdns_host();
+        let instance = sanitize_instance(instance);
         let props = [("device", device_name)];
         let info = ServiceInfo::new(
             SERVICE_TYPE,
-            instance,
-            &format!("{host}.local."),
+            // Service instance name (what browsers show); free-form-ish, keep simple.
+            instance.as_str(),
+            host.as_str(),
             "",
             port,
             &props[..],
@@ -94,4 +98,33 @@ pub async fn browse(duration: Duration) -> anyhow::Result<Vec<MdnsPeer>> {
         Ok(found.into_values().collect())
     })
     .await?
+}
+
+fn unique_mdns_host() -> String {
+    // e.g. rsend-a3f19c2b.local. — independent of system hostname
+    let n = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+        ^ (std::process::id() as u128) << 32;
+    format!("rsend-{:x}.local.", (n as u64) & 0xffff_ffff)
+}
+
+fn sanitize_instance(s: &str) -> String {
+    let s: String = s
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    let s = s.trim_matches('-');
+    if s.is_empty() {
+        format!("rsend-{}", std::process::id())
+    } else {
+        s.to_string()
+    }
 }

@@ -1,6 +1,4 @@
-//! Client facade with long-lived peer links.
-//!
-//! Dial once, Hello once, then reuse the same TCP connection for many sends.
+//! Client facade with long-lived peer links and send-side progress.
 
 use std::{
     collections::HashMap,
@@ -15,14 +13,16 @@ use rsend_core::{
         Accept, Done, Frame, FrameType, Hello, ItemMeta, Offer, PROTOCOL_VERSION, TextPayload,
     },
     transport::{Endpoint, Transport},
-    types::{TransferId, TransferItemKind},
+    types::{
+        Progress, RateMeter, TransferDirection, TransferId, TransferItemKind, TransferPhase,
+    },
 };
 use rsend_services::{codec::FramedConn, lan::LanTcpTransport};
 use tokio::{
     fs::File,
     io::AsyncReadExt,
     net::TcpStream,
-    sync::Mutex,
+    sync::{broadcast, Mutex},
 };
 use tracing::info;
 use walkdir::WalkDir;
@@ -58,14 +58,25 @@ impl Peer {
 pub struct RsendClient {
     cfg: ClientConfig,
     links: Arc<Mutex<HashMap<String, FramedConn<TcpStream>>>>,
+    progress: broadcast::Sender<Progress>,
 }
 
 impl RsendClient {
     pub fn new(cfg: ClientConfig) -> Self {
+        let (progress, _) = broadcast::channel(64);
         Self {
             cfg,
             links: Arc::new(Mutex::new(HashMap::new())),
+            progress,
         }
+    }
+
+    pub fn subscribe_progress(&self) -> broadcast::Receiver<Progress> {
+        self.progress.subscribe()
+    }
+
+    fn emit(&self, p: Progress) {
+        let _ = self.progress.send(p);
     }
 
     /// Explicitly open (or refresh) a long-lived link to peer.
@@ -81,7 +92,6 @@ impl RsendClient {
         Ok(())
     }
 
-    /// Drop the long link (if any).
     pub async fn disconnect(&self, peer: &Peer) {
         self.links.lock().await.remove(&peer.key());
     }
@@ -97,11 +107,24 @@ impl RsendClient {
 
         let result = async {
             let id = TransferId::new();
+            let n = text.len() as u64;
+            self.emit(Progress {
+                transfer_id: id,
+                direction: TransferDirection::Send,
+                phase: TransferPhase::Negotiating,
+                name: Some("clipboard.txt".into()),
+                bytes_done: 0,
+                bytes_total: Some(n),
+                bytes_per_sec: None,
+                eta_secs: None,
+                fraction: Some(0.0),
+                path: None,
+            });
             let offer = Offer {
                 transfer_id: id,
                 kind: TransferItemKind::Text,
                 name: "clipboard.txt".into(),
-                total_bytes: Some(text.len() as u64),
+                total_bytes: Some(n),
                 auth_token: self.cfg.auth_token.clone(),
             };
             offer_and_wait_accept(framed, &offer).await?;
@@ -113,6 +136,18 @@ impl RsendClient {
                 .write_frame(&Frame::encode_msg(FrameType::Text, &payload)?)
                 .await?;
             let _done = framed.read_frame_ty(FrameType::Done).await?;
+            self.emit(Progress {
+                transfer_id: id,
+                direction: TransferDirection::Send,
+                phase: TransferPhase::Done,
+                name: Some("clipboard.txt".into()),
+                bytes_done: n,
+                bytes_total: Some(n),
+                bytes_per_sec: None,
+                eta_secs: Some(0.0),
+                fraction: Some(1.0),
+                path: None,
+            });
             info!(%id, "text sent");
             Ok(id)
         }
@@ -139,12 +174,25 @@ impl RsendClient {
             .map(|s| s.to_string_lossy().into_owned())
             .unwrap_or_else(|| "file.bin".into());
         let size = meta.len();
+        let path_str = path.display().to_string();
 
         let mut map = self.links.lock().await;
         let framed = self.ensure_link(&mut map, peer).await?;
 
         let result = async {
             let id = TransferId::new();
+            self.emit(Progress {
+                transfer_id: id,
+                direction: TransferDirection::Send,
+                phase: TransferPhase::Negotiating,
+                name: Some(name.clone()),
+                bytes_done: 0,
+                bytes_total: Some(size),
+                bytes_per_sec: None,
+                eta_secs: None,
+                fraction: Some(0.0),
+                path: Some(path_str.clone()),
+            });
             let offer = Offer {
                 transfer_id: id,
                 kind: TransferItemKind::File,
@@ -156,7 +204,7 @@ impl RsendClient {
 
             let item = ItemMeta {
                 transfer_id: id,
-                relative_path: name,
+                relative_path: name.clone(),
                 size,
                 is_dir: false,
                 mtime_secs: None,
@@ -168,6 +216,7 @@ impl RsendClient {
             let mut file = File::open(path).await?;
             let mut buf = vec![0u8; self.cfg.chunk_size];
             let mut sent = 0u64;
+            let mut rate = RateMeter::new();
             let start = Instant::now();
             loop {
                 let n = file.read(&mut buf).await?;
@@ -178,6 +227,19 @@ impl RsendClient {
                     .write_frame(&Frame::new(FrameType::Chunk, buf[..n].to_vec()))
                     .await?;
                 sent += n as u64;
+                let (bps, eta, frac) = rate.sample(sent, Some(size));
+                self.emit(Progress {
+                    transfer_id: id,
+                    direction: TransferDirection::Send,
+                    phase: TransferPhase::Transferring,
+                    name: Some(name.clone()),
+                    bytes_done: sent,
+                    bytes_total: Some(size),
+                    bytes_per_sec: bps,
+                    eta_secs: eta,
+                    fraction: frac,
+                    path: Some(path_str.clone()),
+                });
             }
             framed
                 .write_frame(&Frame::encode_msg(
@@ -189,6 +251,19 @@ impl RsendClient {
                 )?)
                 .await?;
             let _ack = framed.read_frame_ty(FrameType::Done).await?;
+            let avg = rate.average_bps(sent);
+            self.emit(Progress {
+                transfer_id: id,
+                direction: TransferDirection::Send,
+                phase: TransferPhase::Done,
+                name: Some(name.clone()),
+                bytes_done: sent,
+                bytes_total: Some(size),
+                bytes_per_sec: Some(avg),
+                eta_secs: Some(0.0),
+                fraction: Some(1.0),
+                path: Some(path_str),
+            });
             info!(%id, bytes = sent, elapsed = ?start.elapsed(), "file sent");
             Ok(id)
         }
@@ -221,18 +296,21 @@ impl RsendClient {
             .into_iter()
             .filter_map(Result::ok)
         {
-            // skip symlink roots / files
             if entry.path_is_symlink() {
                 continue;
             }
             let p = entry.path().to_path_buf();
-            let rel = p.strip_prefix(root).unwrap_or(&p);
+            let rel = match p.strip_prefix(root) {
+                Ok(r) if r.as_os_str().is_empty() => continue, // skip folder root itself
+                Ok(r) => r.to_path_buf(),
+                Err(_) => continue,
+            };
             if entry.file_type().is_dir() {
-                entries.push((rel.to_path_buf(), true, 0));
+                entries.push((rel, true, 0));
             } else if entry.file_type().is_file() {
                 let len = entry.metadata().map(|m| m.len()).unwrap_or(0);
                 total += len;
-                entries.push((rel.to_path_buf(), false, len));
+                entries.push((rel, false, len));
             }
         }
 
@@ -241,21 +319,34 @@ impl RsendClient {
 
         let result = async {
             let id = TransferId::new();
+            self.emit(Progress {
+                transfer_id: id,
+                direction: TransferDirection::Send,
+                phase: TransferPhase::Negotiating,
+                name: Some(name.clone()),
+                bytes_done: 0,
+                bytes_total: Some(total),
+                bytes_per_sec: None,
+                eta_secs: None,
+                fraction: Some(0.0),
+                path: Some(root.display().to_string()),
+            });
             let offer = Offer {
                 transfer_id: id,
                 kind: TransferItemKind::Folder,
-                name,
+                name: name.clone(),
                 total_bytes: Some(total),
                 auth_token: self.cfg.auth_token.clone(),
             };
             offer_and_wait_accept(framed, &offer).await?;
 
             let mut sent = 0u64;
+            let mut rate = RateMeter::new();
             for (rel, is_dir, size) in entries {
                 let rel_str = rel.to_string_lossy().replace('\\', "/");
                 let meta = ItemMeta {
                     transfer_id: id,
-                    relative_path: rel_str,
+                    relative_path: rel_str.clone(),
                     size,
                     is_dir,
                     mtime_secs: None,
@@ -280,6 +371,19 @@ impl RsendClient {
                         .await?;
                     file_sent += n as u64;
                     sent += n as u64;
+                    let (bps, eta, frac) = rate.sample(sent, Some(total));
+                    self.emit(Progress {
+                        transfer_id: id,
+                        direction: TransferDirection::Send,
+                        phase: TransferPhase::Transferring,
+                        name: Some(name.clone()),
+                        bytes_done: sent,
+                        bytes_total: Some(total),
+                        bytes_per_sec: bps,
+                        eta_secs: eta,
+                        fraction: frac,
+                        path: Some(rel_str.clone()),
+                    });
                 }
             }
 
@@ -293,6 +397,19 @@ impl RsendClient {
                 )?)
                 .await?;
             let _ack = framed.read_frame_ty(FrameType::Done).await?;
+            let avg = rate.average_bps(sent);
+            self.emit(Progress {
+                transfer_id: id,
+                direction: TransferDirection::Send,
+                phase: TransferPhase::Done,
+                name: Some(name),
+                bytes_done: sent,
+                bytes_total: Some(total),
+                bytes_per_sec: Some(avg),
+                eta_secs: Some(0.0),
+                fraction: Some(1.0),
+                path: Some(root.display().to_string()),
+            });
             info!(%id, bytes = sent, "folder sent");
             Ok(id)
         }

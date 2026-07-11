@@ -9,7 +9,7 @@ mod relay;
 mod server;
 
 pub use client::{Peer, RsendClient};
-pub use config::{ClientConfig, ServerConfig};
+pub use config::{default_device_name, random_device_name, ClientConfig, ServerConfig};
 pub use relay::{RelayBackend, RelayClient};
 pub use rsend_core::relay::RoomId;
 pub use rsend_services::relay::RelayTransferOpts;

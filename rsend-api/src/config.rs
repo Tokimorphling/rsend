@@ -51,9 +51,48 @@ impl Default for ClientConfig {
     }
 }
 
-pub(crate) fn default_device_name() -> String {
-    hostname::get()
-        .ok()
-        .and_then(|h| h.into_string().ok())
-        .unwrap_or_else(|| "rsend".into())
+/// Human-readable **display** name for Hello / peer lists / mDNS TXT `device=…`.
+///
+/// This is **not** the system hostname and never writes to the OS. Prefer a
+/// short read of the host label for convenience; otherwise a random codename.
+pub fn default_device_name() -> String {
+    if let Ok(h) = hostname::get() {
+        if let Ok(s) = h.into_string() {
+            // strip .local suffix for display only
+            let s = s.trim().trim_end_matches(".local").trim_end_matches('.');
+            if !s.is_empty() && s != "localhost" {
+                return s.to_string();
+            }
+        }
+    }
+    random_device_name()
+}
+
+/// Fun, free-form display name (not a secret / not unique identity).
+pub fn random_device_name() -> String {
+    const ADJ: &[&str] = &[
+        "Swift", "Quiet", "Bright", "Cosmic", "Lucky", "Nimble", "Coral", "Amber",
+        "Misty", "Solar", "Velvet", "Rapid", "Gentle", "Bold", "Crystal", "Nova",
+    ];
+    const NOUN: &[&str] = &[
+        "Otter", "Falcon", "Pixel", "Comet", "Maple", "River", "Panda", "Cedar",
+        "Spark", "Cloud", "Lotus", "Fox", "Harbor", "Orbit", "Pebble", "Wave",
+    ];
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    use std::time::{SystemTime, UNIX_EPOCH};
+    let mut h = DefaultHasher::new();
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0)
+        .hash(&mut h);
+    std::process::id().hash(&mut h);
+    let n = h.finish() as usize;
+    format!(
+        "{} {} {}",
+        ADJ[n % ADJ.len()],
+        NOUN[(n / ADJ.len()) % NOUN.len()],
+        n % 90 + 10
+    )
 }

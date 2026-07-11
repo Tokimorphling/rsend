@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-label="rsend">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5AC8FA"/>
+      <stop offset="45%" stop-color="#007AFF"/>
+      <stop offset="100%" stop-color="#5856D6"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="50%" y1="0%" x2="50%" y2="55%">
+      <stop offset="0%" stop-color="#fff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="24" flood-color="#003d99" flood-opacity="0.25"/>
+    </filter>
+  </defs>
+  <!-- continuous corner squircle-ish -->
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#bg)" filter="url(#soft)"/>
+  <rect x="64" y="64" width="896" height="896" rx="200" fill="url(#sheen)"/>
+
+  <!-- left device -->
+  <rect x="220" y="300" width="220" height="424" rx="48" fill="none" stroke="#fff" stroke-width="40" stroke-linejoin="round"/>
+  <!-- right device -->
+  <rect x="584" y="300" width="220" height="424" rx="48" fill="none" stroke="#fff" stroke-width="40" stroke-linejoin="round"/>
+
+  <!-- bidirectional transfer chevrons -->
+  <path d="M470 420 h84" stroke="#fff" stroke-width="40" stroke-linecap="round"/>
+  <path d="M526 372 l68 48 -68 48" fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M554 604 h-84" stroke="#fff" stroke-width="40" stroke-linecap="round"/>
+  <path d="M498 556 l-68 48 68 48" fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

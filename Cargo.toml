@@ -1,5 +1,5 @@
 [workspace]
-members = ["rsend-core", "rsend-services", "rsend-api", "rsend"]
+members = ["rsend-core", "rsend-services", "rsend-api", "rsend", "rsend-ui/src-tauri"]
 resolver = "3"
 
 [workspace.package]

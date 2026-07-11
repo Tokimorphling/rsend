@@ -15,4 +15,4 @@ pub use error::{AnyError, AnyResult, ProtocolError, TransportError};
 pub use protocol::{Frame, FrameType, Hello, ItemMeta, Offer, PROTOCOL_VERSION};
 pub use relay::{Chunk, ChunkStore, RelayError, RoomId, RoomManifest};
 pub use transport::{Endpoint, Transport};
-pub use types::{Progress, TransferId, TransferItemKind};
+pub use types::{Progress, RateMeter, TransferDirection, TransferId, TransferItemKind, TransferPhase};
