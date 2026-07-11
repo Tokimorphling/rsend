@@ -290,3 +290,11 @@ h1 {
   font-size: 14px;
   line-height: 1;
 }
+
+.form-row:has(#dir) {
+  grid-template-columns: 52px 1fr auto;
+}
+#btn-open-dir {
+  min-width: 40px;
+  padding: 0 8px;
+}

@@ -8,8 +8,9 @@ use std::{
 };
 
 use rsend_api::{
-    default_device_name, mdns_browse, random_device_name, scan_subnet, ClientConfig,
-    MdnsAdvertiser, Peer, RsendClient, RsendServer, ScanOptions, ServerConfig, ServerEvent,
+    default_device_name, default_save_dir, mdns_browse, random_device_name, scan_subnet,
+    ClientConfig, MdnsAdvertiser, Peer, RsendClient, RsendServer, ScanOptions, ServerConfig,
+    ServerEvent,
 };
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, State};
@@ -124,9 +125,10 @@ async fn start_listening(
 
     let bind: SocketAddr = bind.parse().map_err(|e| format!("bad bind: {e}"))?;
     let device_name = name.unwrap_or_else(default_device_name);
+    let save_dir = resolve_save_dir(&dir)?;
     let cfg = ServerConfig {
         bind,
-        save_dir: PathBuf::from(dir),
+        save_dir,
         device_name: device_name.clone(),
         auto_accept: true,
         auth_token: pin.filter(|s| !s.is_empty()),
@@ -371,6 +373,73 @@ fn random_name() -> String {
     random_device_name()
 }
 
+#[tauri::command]
+fn default_download_dir() -> String {
+    default_save_dir().display().to_string()
+}
+
+#[tauri::command]
+fn open_save_dir(dir: String) -> Result<(), String> {
+    let path = resolve_save_dir(&dir)?;
+    open_path_in_file_manager(&path)
+}
+
+fn open_path_in_file_manager(path: &std::path::Path) -> Result<(), String> {
+    let status = {
+        #[cfg(target_os = "macos")]
+        {
+            std::process::Command::new("open").arg(path).status()
+        }
+        #[cfg(target_os = "windows")]
+        {
+            std::process::Command::new("explorer").arg(path).status()
+        }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        {
+            std::process::Command::new("xdg-open").arg(path).status()
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "windows", all(unix, not(target_os = "macos")))))]
+        {
+            let _ = path;
+            return Err("open folder not supported on this platform".into());
+        }
+    };
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        Ok(s) => Err(format!("open folder exited with {s}")),
+        Err(e) => Err(format!("open folder: {e}")),
+    }
+}
+
+fn resolve_save_dir(dir: &str) -> Result<PathBuf, String> {
+    let raw = dir.trim();
+    let path = if raw.is_empty() || raw == "." {
+        default_save_dir()
+    } else {
+        PathBuf::from(raw)
+    };
+    std::fs::create_dir_all(&path).map_err(|e| {
+        format!(
+            "cannot create save dir {}: {e} (try your Downloads folder)",
+            path.display()
+        )
+    })?;
+    // quick writability probe
+    let probe = path.join(".rsend-write-test");
+    match std::fs::write(&probe, b"ok") {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&probe);
+        }
+        Err(e) => {
+            return Err(format!(
+                "save dir not writable {}: {e}",
+                path.display()
+            ));
+        }
+    }
+    Ok(path)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let _ = tracing_subscriber::fmt()
@@ -397,6 +466,8 @@ pub fn run() {
             send_text,
             cmd_default_device_name,
             random_name,
+            default_download_dir,
+            open_save_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

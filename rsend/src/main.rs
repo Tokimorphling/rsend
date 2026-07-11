@@ -28,9 +28,9 @@ use std::{
 
 use clap::{Parser, Subcommand};
 use rsend_api::{
-    mdns_browse, scan_subnet, AcceptGate, ClientConfig, MdnsAdvertiser, Peer, RelayBackend,
-    RelayClient, RelayTransferOpts, RoomId, RsendClient, RsendServer, ScanOptions, ServerConfig,
-    ServerEvent,
+    default_save_dir, mdns_browse, scan_subnet, AcceptGate, ClientConfig, MdnsAdvertiser, Peer,
+    RelayBackend, RelayClient, RelayTransferOpts, RoomId, RsendClient, RsendServer, ScanOptions,
+    ServerConfig, ServerEvent,
 };
 use rsend_core::types::Progress;
 use tracing_subscriber::EnvFilter;
@@ -53,9 +53,9 @@ enum Command {
     Start {
         #[arg(long, default_value = "0.0.0.0:51888")]
         bind: SocketAddr,
-        /// Where to save received files
-        #[arg(long, default_value = ".")]
-        dir: PathBuf,
+        /// Where to save received files (default: user Downloads)
+        #[arg(long)]
+        dir: Option<PathBuf>,
         #[arg(long)]
         name: Option<String>,
         /// Shared PIN; peer must pass the same `--pin` when sending
@@ -169,7 +169,7 @@ async fn main() -> anyhow::Result<()> {
 
             let mut cfg = ServerConfig {
                 bind,
-                save_dir: dir,
+                save_dir: dir.unwrap_or_else(default_save_dir),
                 device_name: device_name.clone(),
                 auto_accept: !confirm,
                 auth_token: pin,

@@ -343,6 +343,23 @@ window.addEventListener("DOMContentLoaded", async () => {
     /* not in tauri */
   }
 
+  try {
+    const d = await invoke<string>("default_download_dir");
+    const input = $("dir") as HTMLInputElement;
+    if (input && (!input.value || input.value === ".")) input.value = d;
+  } catch {
+    /* not in tauri */
+  }
+
+  $("btn-open-dir")?.addEventListener("click", async () => {
+    const dir = ($("dir") as HTMLInputElement)?.value ?? "";
+    try {
+      await invoke("open_save_dir", { dir });
+    } catch (e) {
+      log(`open folder failed: ${e}`);
+    }
+  });
+
   $("btn-rand-name")?.addEventListener("click", async () => {
     try {
       const n = await invoke<string>("random_name");

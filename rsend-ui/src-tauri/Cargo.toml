@@ -27,3 +27,4 @@ hostname = { workspace = true }
 rsend-api = { path = "../../rsend-api" }
 rsend-core = { path = "../../rsend-core" }
 rsend-services = { path = "../../rsend-services" }
+dirs = { workspace = true }

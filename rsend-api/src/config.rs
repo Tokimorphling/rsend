@@ -21,7 +21,7 @@ impl Default for ServerConfig {
     fn default() -> Self {
         Self {
             bind: "0.0.0.0:51888".parse().expect("static addr"),
-            save_dir: PathBuf::from("."),
+            save_dir: default_save_dir(),
             device_name: default_device_name(),
             auto_accept: true,
             auth_token: None,
@@ -95,4 +95,22 @@ pub fn random_device_name() -> String {
         NOUN[(n / ADJ.len()) % NOUN.len()],
         n % 90 + 10
     )
+}
+
+/// Cross-platform default receive directory (user Downloads).
+///
+/// Falls back to home, then a writable temp dir — never the process CWD, which
+/// for packaged apps is often a read-only bundle path.
+pub fn default_save_dir() -> PathBuf {
+    if let Some(d) = dirs::download_dir() {
+        return d;
+    }
+    if let Some(h) = dirs::home_dir() {
+        let candidate = h.join("Downloads");
+        if candidate.is_dir() || std::fs::create_dir_all(&candidate).is_ok() {
+            return candidate;
+        }
+        return h;
+    }
+    std::env::temp_dir().join("rsend")
 }

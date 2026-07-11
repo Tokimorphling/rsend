@@ -3047,6 +3047,7 @@ dependencies = [
  "anyhow",
  "bytes",
  "certain-map",
+ "dirs",
  "futures",
  "hostname",
  "rsend-core",
@@ -3101,6 +3102,7 @@ name = "rsend-ui"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "dirs",
  "hostname",
  "rsend-api",
  "rsend-core",
