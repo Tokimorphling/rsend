@@ -1,0 +1,25 @@
+[package]
+name = "rsend-api"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Stable client/server API for CLI and future UI bindings"
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+rsend-core = { workspace = true }
+rsend-services = { workspace = true }
+service-async = { workspace = true }
+certain-map = { workspace = true }
+tokio = { workspace = true }
+bytes = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+futures = { workspace = true }
+uuid = { workspace = true }
+walkdir = { workspace = true }
+hostname = { workspace = true }

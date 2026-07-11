@@ -1,0 +1,28 @@
+[package]
+name = "rsend-services"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Composable Service middleware and LAN transport for rsend"
+keywords.workspace = true
+categories.workspace = true
+
+[dependencies]
+rsend-core = { workspace = true }
+service-async = { workspace = true }
+certain-map = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+bytes = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+postcard = { workspace = true }
+futures = { workspace = true }
+uuid = { workspace = true }
+serde_json = { workspace = true }
+mdns-sd = { workspace = true }
+hostname = { workspace = true }

@@ -1,0 +1,43 @@
+[workspace]
+members = ["rsend-core", "rsend-services", "rsend-api", "rsend"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+authors = ["rsend contributors"]
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/example/rsend"
+description = "Fast LAN file/text/folder transfer with cloud-relay-ready transport"
+keywords = ["transfer", "lan", "file", "async", "cli"]
+categories = ["command-line-utilities", "network-programming", "asynchronous"]
+
+[workspace.dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "fs", "sync", "time", "signal"] }
+bytes = "1"
+thiserror = "2"
+anyhow = "1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+postcard = { version = "1", features = ["alloc"] }
+service-async = "0.2.3"
+certain-map = "0.3.1"
+futures = "0.3"
+clap = { version = "4", features = ["derive"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+tokio-util = { version = "0.7", features = ["codec", "io"] }
+walkdir = "2"
+tar = "0.4"
+hostname = "0.4"
+mdns-sd = "0.13"
+
+rsend-core = { path = "rsend-core" }
+rsend-services = { path = "rsend-services" }
+rsend-api = { path = "rsend-api" }
+
+[profile.release-lto]
+inherits = "release"
+lto = true

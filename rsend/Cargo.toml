@@ -1,0 +1,27 @@
+[package]
+name = "rsend"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "rsend CLI — fast LAN transfer"
+keywords.workspace = true
+categories.workspace = true
+
+[[bin]]
+name = "rsend"
+path = "src/main.rs"
+
+[dependencies]
+rsend-core = { workspace = true }
+rsend-services = { workspace = true }
+rsend-api = { workspace = true }
+service-async = { workspace = true }
+certain-map = { workspace = true }
+tokio = { workspace = true }
+clap = { workspace = true }
+anyhow = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+hostname = { workspace = true }
